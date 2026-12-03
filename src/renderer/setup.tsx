@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import type { ApiKeyStatus, AppSettings, AppStatus, DocumentInfo, UsageLedger } from '../shared/contracts'
+import type { ApiKeyStatus, AppSettings, AppStatus, DocumentInfo, ModelCatalog, UsageLedger } from '../shared/contracts'
 import { MODEL_REGISTRY } from '../shared/models'
 import { handleContentScrollKey, Info, isBusy, Notice, useAppState, useRecordingMs } from './appState'
 import { DocumentsView } from './documents'
@@ -83,7 +83,7 @@ function useSettingsUpdate(onChange: () => Promise<void>): { failure: string; up
   return { failure, update }
 }
 
-function SessionSettings({ settings, apiKeyStatus, onChange }: { settings: AppSettings; apiKeyStatus: ApiKeyStatus; onChange(): Promise<void> }) {
+export function SessionSettings({ settings, apiKeyStatus, onChange }: { settings: AppSettings; apiKeyStatus: ApiKeyStatus; onChange(): Promise<void> }) {
   const keyInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const { failure, update } = useSettingsUpdate(onChange)
@@ -92,7 +92,23 @@ function SessionSettings({ settings, apiKeyStatus, onChange }: { settings: AppSe
     setKeyFailure(''); setMessage('')
     try { await action() } catch (error) { setKeyFailure((error as Error).message || fallback) }
   }
-  const save = () => run(async () => { const value = keyInput.current?.value.trim() ?? ''; if (keyInput.current) keyInput.current.value = ''; await window.presenter.saveApiKey(value); setMessage('Key saved.'); await onChange() }, 'The API key could not be saved.')
+  const [catalog, setCatalog] = useState<ModelCatalog>(() => ({ models: MODEL_REGISTRY.map(({ id, label }) => ({ id, label, reviewed: true })) }))
+  const [modelMessage, setModelMessage] = useState('')
+  useEffect(() => { void Promise.resolve().then(() => window.presenter.getModels()).then(setCatalog).catch(() => undefined) }, [])
+  const checkModels = () => run(async () => {
+    setModelMessage('')
+    const next = await window.presenter.refreshModels(); setCatalog(next)
+    const found = next.models.filter((model) => !model.reviewed).length
+    setModelMessage(found ? `${found} new model${found === 1 ? '' : 's'} available on your account.` : 'No new models on your account yet.')
+  }, 'Could not check for new models.')
+  const save = () => run(async () => {
+    const value = keyInput.current?.value.trim() ?? ''; if (keyInput.current) keyInput.current.value = ''
+    await window.presenter.saveApiKey(value); setMessage('Key saved.'); await onChange()
+    void window.presenter.refreshModels().then(setCatalog).catch(() => undefined)
+  }, 'The API key could not be saved.')
+  const modelOptions = (value: string) => [
+    ...catalog.models, ...(catalog.models.some((model) => model.id === value) ? [] : [{ id: value, label: value, reviewed: false }])
+  ].map((model) => <option key={model.id} value={model.id}>{model.reviewed ? model.label : `${model.label} · New, unpriced`}</option>)
   const savedOn = apiKeyStatus.updatedAt ? ` · ${new Date(apiKeyStatus.updatedAt).toLocaleDateString()}` : ''
   return <>
     {(failure || keyFailure) && <Notice tone="danger">{failure || keyFailure}</Notice>}
@@ -114,10 +130,15 @@ function SessionSettings({ settings, apiKeyStatus, onChange }: { settings: AppSe
       </div>
       <details><summary>Models and reasoning</summary>
         {(['normal', 'strong'] as const).map((mode) => <div className="field-pair" key={mode}>
-          <label>{mode === 'normal' ? 'Normal model' : 'Strong model'}<select value={mode === 'normal' ? settings.normalModel : settings.strongModel} onChange={(event) => void update(mode === 'normal' ? { normalModel: event.target.value } : { strongModel: event.target.value })}>{MODEL_REGISTRY.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select></label>
+          <label>{mode === 'normal' ? 'Normal model' : 'Strong model'}<select value={mode === 'normal' ? settings.normalModel : settings.strongModel} onChange={(event) => void update(mode === 'normal' ? { normalModel: event.target.value } : { strongModel: event.target.value })}>{modelOptions(mode === 'normal' ? settings.normalModel : settings.strongModel)}</select></label>
           <label>{mode === 'normal' ? 'Normal reasoning' : 'Strong reasoning'}<select value={(mode === 'normal' ? settings.normalReasoning : settings.strongReasoning) ?? 'medium'} onChange={(event) => void update(mode === 'normal' ? { normalReasoning: event.target.value as 'low' | 'medium' | 'high' } : { strongReasoning: event.target.value as 'low' | 'medium' | 'high' })}>{['low', 'medium', 'high'].map((effort) => <option key={effort} value={effort}>{effort}</option>)}</select></label>
         </div>)}
         <small>Reasoning and output tokens are billed. There is no spending cap in the app.</small>
+        <div className="actions">
+          <button disabled={!apiKeyStatus.configured} onClick={() => void checkModels()}>Check for new models</button>
+          <small className="muted">{catalog.checkedAt ? `Last checked ${new Date(catalog.checkedAt).toLocaleString()}.` : 'New models on your OpenAI account are listed here automatically.'} New models have no known prices, so their usage shows as Unpriced.</small>
+        </div>
+        {modelMessage && <small role="status">{modelMessage}</small>}
       </details>
     </fieldset>
   </>

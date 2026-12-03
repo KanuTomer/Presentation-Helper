@@ -5,6 +5,7 @@ export const channels = {
   attachScreenshot: 'snapshot:attach', discardScreenshot: 'snapshot:discard', askAboutScreen: 'snapshot:ask',
   status: 'app:status', getStatus: 'app:get-status', getSettings: 'settings:get', updateSettings: 'settings:update',
   getApiKeyStatus: 'secrets:status', saveApiKey: 'secrets:save-key', deleteApiKey: 'secrets:delete-key', testApiKey: 'secrets:test-key',
+  getModels: 'models:get', refreshModels: 'models:refresh',
   ask: 'ai:ask', cancel: 'ai:cancel', clearSession: 'ai:clear-session', startNewSession: 'session:new', getUsage: 'usage:get', clearUsage: 'usage:clear',
   selectDocuments: 'documents:select', listDocuments: 'documents:list', removeDocument: 'documents:remove',
   searchDocuments: 'documents:search', inspectDocument: 'documents:inspect',

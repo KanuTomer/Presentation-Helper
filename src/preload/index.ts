@@ -12,6 +12,8 @@ const api: PresenterAPI = {
   saveApiKey: (key) => ipcRenderer.invoke(channels.saveApiKey, key),
   deleteApiKey: () => ipcRenderer.invoke(channels.deleteApiKey),
   testApiKey: () => ipcRenderer.invoke(channels.testApiKey),
+  getModels: () => ipcRenderer.invoke(channels.getModels),
+  refreshModels: () => ipcRenderer.invoke(channels.refreshModels),
   ask: (question, answerFormat = 'code') => ipcRenderer.invoke(channels.ask, question, answerFormat),
   cancel: () => ipcRenderer.invoke(channels.cancel),
   selectDocuments: () => ipcRenderer.invoke(channels.selectDocuments),

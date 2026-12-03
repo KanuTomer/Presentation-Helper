@@ -13,7 +13,7 @@ import { resolveAnswerFormat } from './answerFormat.js'
 import {
   buildInput, developerInstructions, developerResponseJsonSchema, presenterInstructions, responseJsonSchema
 } from './prompts.js'
-import { findModel } from '../../shared/models.js'
+import { discoverableModels, resolveModel } from '../../shared/models.js'
 import { snapshotInstructions, snapshotResponseJsonSchema } from './snapshotPrompt.js'
 import {
   buildTerminologyHint, normalizeTranscript, parseTranscriptionMetadata, parseTranscriptionResponse,
@@ -42,6 +42,8 @@ export interface SecretProvider { getKey(): Promise<string> }
 export interface AiSettingsProvider {
   readonly settings: AppSettings
   readonly documents: DocumentInfo[]
+  /** Models found on the user's account that are not in the reviewed registry. */
+  readonly discoveredModels?: { ids: string[] }
   addUsage(inputTokens: number, outputTokens: number, audioMinutes?: number): Promise<void>
   addTranscriptionUsage(usage: TranscriptionUsage, model: string, requestedModel?: string, durationMs?: number): Promise<void>
   recordUsage?(input: {
@@ -134,6 +136,16 @@ export class AiService {
   async testKey(): Promise<{ ok: boolean; message: string }> {
     try { const client = await this.client(); await client.models.list(); return { ok: true, message: 'API key is valid.' } }
     catch (error) { return { ok: false, message: toAiErrorInfo(error).message } }
+  }
+  /** Lists the account's models and returns new GPT chat models not yet in the registry. */
+  async discoverModels(): Promise<string[]> {
+    const client = await this.client()
+    const listed = await client.models.list() as { data?: unknown } | undefined
+    const items: unknown[] = Array.isArray(listed?.data) ? listed.data : []
+    return discoverableModels(items.flatMap((item) => {
+      const id = (item as { id?: unknown } | null)?.id
+      return typeof id === 'string' ? [id] : []
+    }))
   }
   async transcribe(source: string | TranscriptionAudioSource, options: TranscriptionOptions): Promise<TranscriptionResult> {
     const startedAt = performance.now()
@@ -235,9 +247,9 @@ export class AiService {
     let outcome: AiRequestMetric['outcome'] = 'unknown'
     let requestDispatched = false
     try {
-      const model = findModel(requestedModel)
+      const model = resolveModel(requestedModel, this.settings.discoveredModels?.ids)
       if (!model || !model.reasoning.includes(reasoningEffort) || !model.structuredOutputs || (options.snapshotDataUrl && !model.imageInput)) {
-        throw new AiServiceError('unknown', 'The selected model or reasoning level is not supported. Choose a reviewed model in Settings.', false)
+        throw new AiServiceError('unknown', 'The selected model or reasoning level is not supported. Choose another model in Settings.', false)
       }
       const prepared = this.resolvePrepared(validated.data, chunks, signal)
       const selectedChunks = [...prepared.chunks]

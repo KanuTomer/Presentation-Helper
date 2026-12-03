@@ -331,6 +331,29 @@ describe('two-window workspaces', () => {
     windows.prepareToQuit()
   })
 
+  it('keeps a height the user dragged shorter, and follows content again once dragged back', async () => {
+    const { windows, created, store } = await created2()
+    windows.create(); const [, presenter] = created
+    presenter!.fire('ready-to-show'); windows.enterPresenter()
+    vi.useFakeTimers()
+    try {
+      windows.resizePresenter(800); vi.advanceTimersByTime(200); expect(presenter!.bounds.height).toBe(800)
+      // A content-driven resize event is not a user resize.
+      presenter!.fire('resize'); vi.advanceTimersByTime(300); expect(presenter!.bounds.height).toBe(800)
+      presenter!.bounds = { ...presenter!.bounds, height: 400 }; presenter!.fire('resize'); vi.advanceTimersByTime(300)
+      expect(presenter!.bounds.height).toBe(400)
+      expect(store.setPresenterLayout).toHaveBeenLastCalledWith(expect.objectContaining({ maxHeight: 400 }))
+      windows.resizePresenter(900); vi.advanceTimersByTime(200); expect(presenter!.bounds.height).toBe(400)
+      windows.resizePresenter(300); vi.advanceTimersByTime(200); expect(presenter!.bounds.height).toBe(300)
+      windows.resizePresenter(900); vi.advanceTimersByTime(200)
+      presenter!.bounds = { ...presenter!.bounds, height: 950 }; presenter!.fire('resize'); vi.advanceTimersByTime(500)
+      expect(store.setPresenterLayout).toHaveBeenLastCalledWith(expect.not.objectContaining({ maxHeight: expect.anything() }))
+      expect(presenter!.bounds.height).toBe(900)
+      windows.resizePresenter(1000); vi.advanceTimersByTime(200); expect(presenter!.bounds.height).toBe(1000)
+    } finally { vi.useRealTimers() }
+    windows.prepareToQuit()
+  })
+
   it('does not send focus-to-ask from Setup or allow click-through there', async () => {
     const { windows, created } = await created2()
     windows.create(); const [setup, presenter] = created

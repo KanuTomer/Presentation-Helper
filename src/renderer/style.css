@@ -246,6 +246,8 @@ button, .setup-nav ul button, .segmented button, input, textarea, select { trans
 .segmented button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; text-align: left; }
 .segmented button.active { border-color: var(--accent); background: var(--surface-raised); }
 details > summary { cursor: pointer; color: var(--text-muted); }
+/* On a shared screen a changing cursor would reveal the hidden presenter. */
+.shell.presenter, .shell.presenter * { cursor: default !important; }
 details[open] > summary { margin-bottom: 8px; }
 .diagnostics .info-grid { margin-bottom: 10px; }
 

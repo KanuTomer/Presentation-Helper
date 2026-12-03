@@ -59,6 +59,10 @@ export class WindowManager {
   private workspace: WorkspaceStatus = { mode: 'setup' }
   private resizingContent = false
   private presenterHeight = 180
+  /** A height the user dragged the presenter down to; content never grows it past this. */
+  private presenterMaxHeight?: number
+  /** The window height content sizing last asked for, to tell user resizes apart. */
+  private presenterTargetHeight?: number
   onWorkspaceStatusChange?: () => void
   onClickThroughStatusChange?: ClickThroughStatusListener
   /** Turns click-through on through the same persisted path as the button. */
@@ -170,8 +174,10 @@ export class WindowManager {
     }
     this.setClickThrough(false)
     const saved = this.store.presenterLayout
+    this.presenterMaxHeight = saved?.maxHeight
     const area = screen.getDisplayMatching(setupBounds).workArea
-    presenter.setBounds(presenterBounds({ x: saved?.x ?? setupBounds.x, y: saved?.y ?? setupBounds.y, width: saved?.width ?? 860, height: this.presenterHeight }, area))
+    const initial = presenterBounds({ x: saved?.x ?? setupBounds.x, y: saved?.y ?? setupBounds.y, width: saved?.width ?? 860, height: this.wantedPresenterHeight() }, area)
+    presenter.setBounds(initial); this.presenterTargetHeight = initial.height
     this.workspace = { mode: 'presenter' }
     this.registerPresenterShortcuts()
     setup?.hide()
@@ -192,8 +198,7 @@ export class WindowManager {
     const presenter = this.presenterWindow
     clearTimeout(this.boundsTimer)
     if (presenter && !presenter.isDestroyed()) {
-      const { x, y, width } = presenter.getBounds()
-      void this.store.setPresenterLayout({ x, y, width })
+      void this.store.setPresenterLayout(this.presenterLayout(presenter.getBounds()))
     }
     this.setClickThrough(false)
     presenter?.hide()
@@ -212,9 +217,25 @@ export class WindowManager {
     this.presenterHeight = Math.ceil(height)
     if (!presenter || presenter.isDestroyed()) return
     const current = presenter.getBounds()
-    const next = presenterBounds({ ...current, height: Math.ceil(this.presenterHeight * zoom) }, screen.getDisplayMatching(current).workArea)
+    const next = presenterBounds({ ...current, height: Math.ceil(this.wantedPresenterHeight() * zoom) }, screen.getDisplayMatching(current).workArea)
+    this.presenterTargetHeight = next.height
     if (next.height === current.height && next.y === current.y) return
     this.animateBounds(presenter, current, next)
+  }
+  private wantedPresenterHeight(): number {
+    return this.presenterMaxHeight ? Math.min(this.presenterHeight, this.presenterMaxHeight) : this.presenterHeight
+  }
+  private presenterLayout({ x, y, width }: OverlayBounds): NonNullable<SettingsStore['presenterLayout']> {
+    return { x, y, width, ...(this.presenterMaxHeight ? { maxHeight: this.presenterMaxHeight } : {}) }
+  }
+  /**
+   * A user resize shorter than the content keeps that height as a limit (the
+   * answer scrolls); resizing to the content height or taller clears it.
+   */
+  private notePresenterResize(window: BrowserWindow, bounds: OverlayBounds): void {
+    if (this.presenterTargetHeight === undefined || bounds.height === this.presenterTargetHeight) return
+    const zoom = window.webContents.getZoomFactor?.() ?? 1
+    this.presenterMaxHeight = bounds.height < Math.ceil(this.presenterHeight * zoom) ? Math.max(80, Math.floor(bounds.height / zoom)) : undefined
   }
   /** Eases height changes (folding, new answers) instead of jumping. */
   private animateBounds(window: BrowserWindow, from: OverlayBounds, to: OverlayBounds): void {
@@ -488,7 +509,11 @@ export class WindowManager {
     this.boundsTimer = setTimeout(() => {
       if (window.isDestroyed() || !window.isVisible()) return
       const bounds = window.getBounds()
-      if (window === this.presenterWindow) { const { x, y, width } = bounds; void this.store.setPresenterLayout({ x, y, width }); this.resizePresenter(this.presenterHeight) }
+      if (window === this.presenterWindow) {
+        this.notePresenterResize(window, bounds)
+        void this.store.setPresenterLayout(this.presenterLayout(bounds))
+        this.resizePresenter(this.presenterHeight)
+      }
       else void this.store.setWindowBounds(bounds)
     }, 250)
   }
