@@ -7,6 +7,7 @@ import type {
   AppSettings, CaptureCompatibilityResult, DocumentInfo, SessionUsageStatus, SettingsRecoveryWarning, UsageSummary
 } from '../../shared/contracts.js'
 import { LISTENING_CONSENT_VERSION } from '../../shared/contracts.js'
+import { discoverableModels, MAX_DISCOVERED_MODELS } from '../../shared/models.js'
 import type { TranscriptionUsage } from '../ai/transcription.js'
 import {
   estimateKnownModelTokens,
@@ -105,7 +106,8 @@ interface StoredData {
   windowLayoutRevision: number
   settings: AppSettings
   windowBounds?: { x: number; y: number; width: number; height: number }
-  presenterLayout?: { x: number; y: number; width: number }
+  presenterLayout?: { x: number; y: number; width: number; maxHeight?: number }
+  discoveredModels?: { ids: string[]; checkedAt: string }
   documents: DocumentInfo[]
   captureResults: CaptureCompatibilityResult[]
   usage: UsageSummary
@@ -127,6 +129,10 @@ const tokenCount = z.number().int().nonnegative()
 const isoTimestamp = z.string().datetime()
 const boundsSchema = z.object({
   x: z.number().int(), y: z.number().int(), width: z.number().int().positive(), height: z.number().int().positive()
+}).strict()
+const presenterLayoutSchema = boundsSchema.omit({ height: true }).extend({ maxHeight: z.number().int().min(80).max(100_000).optional() }).strict()
+const discoveredModelsSchema = z.object({
+  ids: z.array(z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/)).max(MAX_DISCOVERED_MODELS), checkedAt: z.string().datetime()
 }).strict()
 const documentSchema: z.ZodType<DocumentInfo> = z.object({
   id: z.string().min(1).max(256), name: z.string().min(1).max(512), path: z.string().min(1).max(32_767),
@@ -238,7 +244,8 @@ const storedDataSchema: z.ZodType<StoredData> = z.object({
   schemaVersion: z.literal(SETTINGS_SCHEMA_VERSION),
   windowLayoutRevision: z.number().int().min(0).max(WINDOW_LAYOUT_REVISION),
   ...storedDataShape,
-  presenterLayout: boundsSchema.omit({ height: true }).optional()
+  presenterLayout: presenterLayoutSchema.optional(),
+  discoveredModels: discoveredModelsSchema.optional()
 }).strict()
 const storedDataV6Schema = z.object({
   schemaVersion: z.literal(6),
@@ -428,8 +435,15 @@ export class SettingsStore {
   }
   get windowBounds(): StoredData['windowBounds'] { return this.data.windowBounds && { ...this.data.windowBounds } }
   get presenterLayout(): StoredData['presenterLayout'] { return this.data.presenterLayout && { ...this.data.presenterLayout } }
+  get discoveredModels(): { ids: string[]; checkedAt?: string } {
+    return { ids: [...(this.data.discoveredModels?.ids ?? [])], checkedAt: this.data.discoveredModels?.checkedAt }
+  }
+  async setDiscoveredModels(ids: readonly string[]): Promise<void> {
+    this.data.discoveredModels = discoveredModelsSchema.parse({ ids: discoverableModels(ids), checkedAt: this.clock().toISOString() })
+    await this.flush()
+  }
   async setPresenterLayout(value: NonNullable<StoredData['presenterLayout']>): Promise<void> {
-    this.data.presenterLayout = boundsSchema.omit({ height: true }).parse(value)
+    this.data.presenterLayout = presenterLayoutSchema.parse(value)
     await this.flush()
   }
 
@@ -647,7 +661,8 @@ export class SettingsStore {
       : parseLayoutRevision(raw.windowLayoutRevision)
     data.settings = recoverSettings(raw.settings)
     data.windowBounds = recoveredBounds
-    data.presenterLayout = parseOptional(boundsSchema.omit({ height: true }), raw.presenterLayout)
+    data.presenterLayout = parseOptional(presenterLayoutSchema, raw.presenterLayout)
+    data.discoveredModels = parseOptional(discoveredModelsSchema, raw.discoveredModels)
     data.documents = parseArrayItems(documentSchema, raw.documents)
     data.captureResults = parseArrayItems(captureResultSchema, raw.captureResults)
     data.usage = usageSummarySchema.safeParse(raw.usage).success

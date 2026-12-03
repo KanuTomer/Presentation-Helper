@@ -113,6 +113,8 @@ if (packagedFtsSmoke) {
       app.exit(exitCode)
       return
     }
+    // Look for newly released models on the user's account; failures are ignored.
+    if (process.env.PRESENTERAI_E2E !== '1') void secrets.status().then((key) => key.configured ? ipc.refreshModels() : undefined).catch(() => undefined)
     if (process.env.PRESENTERAI_E2E === '1') {
       ;(globalThis as typeof globalThis & { __presenterE2E?: unknown }).__presenterE2E = {
         state: () => ({

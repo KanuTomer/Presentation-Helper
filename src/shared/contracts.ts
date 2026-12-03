@@ -538,6 +538,12 @@ export interface DeleteAllLocalDataResult { ok: boolean; message?: string; resul
 
 export type OperationActionResult = { ok: true } | { ok: false; error: AiErrorInfo }
 
+/** Reviewed models plus new ones found on the user's OpenAI account. */
+export interface ModelCatalog {
+  models: Array<{ id: string; label: string; reviewed: boolean }>
+  checkedAt?: string
+}
+
 export interface PresenterAPI {
   getStatus(): Promise<AppStatus>
   getSettings(): Promise<AppSettings>
@@ -546,6 +552,8 @@ export interface PresenterAPI {
   saveApiKey(key: string): Promise<void>
   deleteApiKey(): Promise<void>
   testApiKey(): Promise<{ ok: boolean; message: string }>
+  getModels(): Promise<ModelCatalog>
+  refreshModels(): Promise<ModelCatalog>
   ask(question: string, format?: AnswerFormat): Promise<AskResult>
   cancel(): Promise<OperationActionResult>
   selectDocuments(): Promise<DocumentImportResult>

@@ -1,6 +1,6 @@
 {
   "name": "presenter-ai",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "private": true,
   "description": "Private, local-first AI presentation copilot for Windows",
   "main": "out/main/index.js",
@@ -34,7 +34,7 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "4.0.0",
-    "fast-xml-parser": "^5.2.5",
+    "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.2",
     "katex": "0.16.22",
     "openai": "6.46.0",
@@ -42,7 +42,7 @@
     "prism-react-renderer": "2.4.1",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "zod": "^4.1.12"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",
@@ -54,7 +54,7 @@
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^5.1.1",
-    "electron": "43.7.7",
+    "electron": "43.8.13",
     "electron-builder": "^26.0.12",
     "electron-vite": "5.0.0",
     "jsdom": "^27.2.0",
@@ -100,5 +100,8 @@
       "runAfterFinish": true,
       "shortcutName": "PresenterAI"
     }
+  },
+  "overrides": {
+    "tar": "^8.1.0"
   }
 }

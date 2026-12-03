@@ -5,8 +5,9 @@ import {
   documentImportResultSchema, documentInspectionPageSchema, documentSearchHitsSchema, transcriptionDraftSchema,
   type AppSettings, type AppStatus, type CaptureTestInput,
   type DeleteAllLocalDataResult, type DocumentInspectionPage, type DocumentSearchHit,
-  type OutboundTransmissionPreview
+  type ModelCatalog, type OutboundTransmissionPreview
 } from '../../shared/contracts.js'
+import { MODEL_REGISTRY, modelLabel } from '../../shared/models.js'
 import type { SettingsStore } from '../settings/store.js'
 import type { SecretStore } from '../settings/secrets.js'
 import type { RetrievalIndex } from '../retrieval/index.js'
@@ -39,7 +40,18 @@ interface Services {
   capture: CaptureProtection
   transmissionPreview: TransmissionPreviewGate
 }
-export interface RegisteredIpcServices { deletion: LocalDataDeletionService }
+export interface RegisteredIpcServices { deletion: LocalDataDeletionService; refreshModels(): Promise<ModelCatalog> }
+
+export function modelCatalog(store: Pick<SettingsStore, 'discoveredModels'>): ModelCatalog {
+  const { ids, checkedAt } = store.discoveredModels
+  return {
+    models: [
+      ...MODEL_REGISTRY.map(({ id, label }) => ({ id, label, reviewed: true })),
+      ...ids.map((id) => ({ id, label: modelLabel(id), reviewed: false }))
+    ],
+    ...(checkedAt ? { checkedAt } : {})
+  }
+}
 
 function validate(event: Electron.IpcMainInvokeEvent): void {
   const url = event.senderFrame?.url ?? ''
@@ -48,6 +60,10 @@ function validate(event: Electron.IpcMainInvokeEvent): void {
 
 export function registerIpc(services: Services): RegisteredIpcServices {
   const { store, secrets, retrieval, ai, audio, windows, capture, transmissionPreview } = services
+  const refreshModels = async (): Promise<ModelCatalog> => {
+    await store.setDiscoveredModels(await ai.discoverModels())
+    return modelCatalog(store)
+  }
   const snapshots = new SnapshotController(new SnapshotStore(electronSnapshotCapture(windows)), ai, audio.operations, transmissionPreview)
   app.once('before-quit', () => snapshots.frames.clear())
   const handle = <T extends unknown[]>(channel: string, fn: (event: Electron.IpcMainInvokeEvent, ...args: T) => unknown) => ipcMain.handle(channel, (event, ...args) => { validate(event); return fn(event, ...(args as T)) })
@@ -155,6 +171,8 @@ export function registerIpc(services: Services): RegisteredIpcServices {
   handle<[string]>(channels.saveApiKey, (_event, key) => secrets.saveKey(key))
   handle(channels.deleteApiKey, () => secrets.deleteKey())
   handle(channels.testApiKey, () => ai.testKey())
+  handle(channels.getModels, () => modelCatalog(store))
+  handle(channels.refreshModels, () => refreshModels())
   handle<[unknown, unknown]>(channels.ask, (_event, question, requestedFormat) => {
     requirePresenter()
     if (typeof question !== 'string') throw new Error('Invalid question.')
@@ -292,7 +310,7 @@ export function registerIpc(services: Services): RegisteredIpcServices {
     scheduleRelaunchAfterDeletion(outcome, app)
     return outcome
   })
-  return { deletion }
+  return { deletion, refreshModels }
 }
 
 function ensureIdle(audio: AudioController): void {
